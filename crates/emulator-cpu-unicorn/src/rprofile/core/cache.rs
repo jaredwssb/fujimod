@@ -197,7 +197,7 @@ impl Execution {
                 begin + cache.geometry().line_bytes as u64
             )
         };
-        Err(match hazard {
+        let message = match hazard {
             data_cache::Hazard::Stale { line } => format!(
                 "{access} hits physical line {} in its data cache after another agent changed \
                  that memory; invalidate the line before using it, or use an uncached alias",
@@ -214,6 +214,17 @@ impl Execution {
                     format!("processor {holder}'s data cache")
                 },
             ),
-        })
+        };
+        // DIAGNOSTIC (test branch only): report every distinct hazard once and keep running.
+        if std::env::var_os("FUJIMOD_DCACHE_REPORT").is_some() {
+            thread_local! {
+                static SEEN: std::cell::RefCell<std::collections::HashSet<String>> = Default::default();
+            }
+            if SEEN.with(|seen| seen.borrow_mut().insert(message.clone())) {
+                eprintln!("DCACHE-HAZARD {message}");
+            }
+            return Ok(());
+        }
+        Err(message)
     }
 }
